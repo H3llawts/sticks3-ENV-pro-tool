@@ -23,7 +23,7 @@ class DisplayUI {
   static constexpr uint32_t ink = 0xF1F7FF, muted = 0xA1BBCE, mint = 0x56E6B5;
   const char *titles[NUM_VIEWS] = {"ENV PRO", "TEMPERATURE", "HUMIDITY", "PRESSURE",
                                    "GAS RESISTANCE", "BATTERY", "EST. DRAW", "MOTION"};
-  const char *units[6] = {"C", "%", "hPa", "kOhm", "%", "mW"};
+  const char *units[6] = {"F", "%", "inHg", "kOhm", "%", "mW"};
   const uint32_t colors[NUM_VIEWS] = {mint, 0xFF996E, 0x59CCFF, mint, 0xC6A1FF,
                                      0xFAD16D, 0xFF87AC, 0x59CCFF};
 
@@ -52,6 +52,13 @@ class DisplayUI {
       screen.fillRoundRect(73 + i * 12, 126, 9, 4, 2, i == currentView ? accent : grid);
   }
 
+  // Keep the original history units for chart scaling. Convert only for display.
+  static void formatReading(char *buf, size_t capacity, int index, float raw) {
+    if (index == 0) raw = raw * 1.8f + 32;
+    if (index == 2) raw /= 33.8638866667f;
+    snprintf(buf, capacity, index == 2 ? "%.2f" : "%.1f", raw);
+  }
+
   void overview() {
     for (int i = 0; i < 4; ++i) {
       int x = 4 + (i % 2) * 118, y = 21 + (i / 2) * 50;
@@ -61,7 +68,7 @@ class DisplayUI {
       label(x+15, y+7, i == 3 ? "RESISTANCE" : titles[i+1], color);
       History &h = series[i];
       char value[16] = "--";
-      if (h.count) snprintf(value, sizeof(value), "%.1f", h.values[h.count-1]);
+      if (h.count) formatReading(value, sizeof(value), i, h.values[h.count-1]);
       label(x+15, y+22, value, ink, strlen(value)*12 + strlen(units[i])*6 > 93 ? 1 : 2);
       label(x+108-strlen(units[i])*6, y+29, units[i], muted);
     }
@@ -79,13 +86,16 @@ class DisplayUI {
       high = fmaxf(high, h.values[j]);
     }
     char buf[24];
-    snprintf(buf, sizeof(buf), "%.1f", h.values[h.count-1]);
+    formatReading(buf, sizeof(buf), i, h.values[h.count-1]);
     int size = strlen(buf) > 6 ? 2 : 3;
     label(6, 26, buf, ink, size);
     label(11 + strlen(buf)*6*size, 39, units[i], colors[i+1]);
-    snprintf(buf, sizeof(buf), "HI %8.1f", high);
+    char reading[16];
+    formatReading(reading, sizeof(reading), i, high);
+    snprintf(buf, sizeof(buf), "HI %8s", reading);
     label(166, 26, buf, muted);
-    snprintf(buf, sizeof(buf), "LO %8.1f", low);
+    formatReading(reading, sizeof(reading), i, low);
+    snprintf(buf, sizeof(buf), "LO %8s", reading);
     label(166, 40, buf, muted);
     screen.fillRoundRect(4, 55, 232, 63, 6, panel);
     for (int y = 64; y <= 108; y += 22)

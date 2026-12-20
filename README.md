@@ -1,6 +1,6 @@
 # StickS3 ENV Pro
 
-A standalone environmental dashboard for the M5Stack StickS3 and Unit ENV Pro (BME688). Plug the sensor into Grove Port A and read temperature, relative humidity, pressure and gas resistance on the 240 × 135 display. Both versions work without a network or an account.
+A standalone environmental dashboard for the M5Stack StickS3 and Unit ENV Pro (BME688). Plug the sensor into Grove Port A and read temperature (°F), relative humidity (%), barometric pressure (inHg) and gas resistance on the 240 × 135 display. Both versions work without a network or an account.
 
 ## Screen previews
 

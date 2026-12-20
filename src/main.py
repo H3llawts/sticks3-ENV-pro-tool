@@ -21,7 +21,7 @@ CYAN = 0x59CCFF
 ORANGE = 0xFF996E
 COLORS = (GREEN, ORANGE, CYAN, GREEN, 0xC6A1FF, CYAN)
 TITLES = ("ENV PRO", "TEMPERATURE", "HUMIDITY", "PRESSURE", "GAS RESISTANCE", "MOTION")
-UNITS = ("C", "%", "hPa", "kOhm")
+UNITS = ("F", "%", "inHg", "kOhm")
 
 DEFAULT_BRIGHTNESS = 127
 AUTO_SLEEP_MS      = 30000   # 30 seconds inactivity turns screen off
@@ -31,6 +31,15 @@ MAX_HISTORY_POINTS = 120     # 120 points @ 2s = 4 minutes of history
 VIEW_OVERVIEW = 0
 VIEW_STICKS3 = 5
 NUM_VIEWS = len(TITLES)
+
+
+def format_reading(index, raw):
+    # History uses the driver's original units so chart scaling stays consistent.
+    if index == 0:
+        return "%.1f" % (raw * 1.8 + 32)
+    if index == 2:
+        return "%.2f" % (raw / 33.8638866667)
+    return "%.1f" % raw
 
 
 def label(x, y, text, color=WHITE, size=1, background=BLACK):
@@ -219,8 +228,8 @@ class SensorHistoryApp:
                 Display.fillRoundRect(x+6, y+8, 3, 30, 1, color)
                 label(x+15, y+7, "RESISTANCE" if i == 3 else TITLES[i+1], color, 1, PANEL)
                 label(x+108-len(UNITS[i])*6, y+29, UNITS[i], MUTED, 1, PANEL)
-            value = "%.1f" % data[-1] if data else "--"
-            Display.fillRect(x+15, y+21, 68 if i == 3 else 74, 18, PANEL)
+            value = format_reading(i, data[-1]) if data else "--"
+            Display.fillRect(x+15, y+21, 93 - len(UNITS[i])*6, 18, PANEL)
             size = 2 if len(value)*12 <= 93-len(UNITS[i])*6 else 1
             label(x+15, y+22, value, WHITE, size, PANEL)
 
@@ -230,13 +239,14 @@ class SensorHistoryApp:
             return
         color = COLORS[self.current_view]
         low, high = min(data), max(data)
-        value = "%.1f" % data[-1]
+        index = self.current_view - 1
+        value = format_reading(index, data[-1])
         size = 3 if len(value) <= 6 else 2
         Display.fillRect(0, 21, 240, 33, BLACK)
         label(6, 26, value, WHITE, size)
-        label(11 + len(value)*6*size, 39, UNITS[self.current_view-1], color)
-        label(166, 26, "HI %8.1f" % high, MUTED)
-        label(166, 40, "LO %8.1f" % low, MUTED)
+        label(11 + len(value)*6*size, 39, UNITS[index], color)
+        label(166, 26, "HI %8s" % format_reading(index, high), MUTED)
+        label(166, 40, "LO %8s" % format_reading(index, low), MUTED)
         Display.fillRoundRect(4, 55, 232, 63, 6, PANEL)
         for y in (64, 86, 108):
             Display.drawLine(10, y, 229, y, GRID)

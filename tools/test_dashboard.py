@@ -11,6 +11,26 @@ class DashboardTest(unittest.TestCase):
         self.display = Display()
         self.app = dashboard(self.display)
 
+    def test_customary_readings(self):
+        app = self.app
+        app.env_connected = True
+        app.history_temp = [0, 25]
+        app.history_press = [1000, 1013.25]
+        for view, expected in (
+            (0, ["77.0", "F", "29.92", "inHg"]),
+            (1, ["77.0", "F", "HI 77.0", "LO 32.0"]),
+            (3, ["29.92", "inHg", "HI 29.92", "LO 29.53"]),
+        ):
+            app.current_view = view
+            app.needs_full_redraw = True
+            with patch.object(self.display, "drawString", wraps=self.display.drawString) as draw:
+                app.update_display()
+                labels = [" ".join(call.args[0].split()) for call in draw.call_args_list]
+                for text in expected:
+                    self.assertIn(text, labels)
+        self.assertEqual(app.history_temp, [0, 25])
+        self.assertEqual(app.history_press, [1000, 1013.25])
+
     def test_cycle(self):
         app = self.app
         app.env_connected = True
