@@ -1,24 +1,7 @@
-"""
-M5Stack StickS3 + ENV Pro (BME688) Sensor Dashboard & Logger
-------------------------------------------------------------
-Features:
-- View 1: Stick S3 Internal Sensors (BMI270 6-Axis IMU, Spirit Level, Battery/Power)
-- View 2: ENV Pro Overview (Live 4-tile numerical dashboard)
-- Views 3-6: Dedicated Historical Time-Series Charts for ENV Pro metrics:
-    * Temperature (°C)
-    * Relative Humidity (%RH)
-    * Barometric Pressure (hPa)
-    * Gas Resistance (kΩ)
-- Background sensor polling every 2 seconds continuously, even when display is OFF.
-- Auto-sleep / power save: Screen backlight turns off after 30s of inactivity,
-  while sensor polling continues unhindered in the background.
+"""StickS3 ENV Pro dashboard for UIFlow 2.
 
-Controls:
-- Front Button A: Step through 6 views:
-    StickS3 -> Overview -> Temp Chart -> Humidity Chart -> Pressure Chart -> Gas Chart -> StickS3
-- Front Button A (Hold 2.5s): Exit app back to UIFlow 2 menu (restores portrait mode)
-- Side Button B (Short Press): Flip display 180 degrees
-- Side Button B (Long Press):  Toggle display sleep/wake manually
+A cycles overview, four history charts and motion. Hold A to exit.
+B flips the screen. Hold B to sleep. Either button wakes the display.
 """
 
 import time
@@ -27,36 +10,38 @@ from M5 import Display
 from machine import Pin, SoftI2C
 import unit
 
-# Colors (Hex / RGB565)
-BLACK       = 0x000000
-DARKGREY    = 0x242424
-MIDGREY     = 0x484848
-LIGHTGREY   = 0x909090
-WHITE       = 0xFFFFFF
-RED         = 0xFF3333
-GREEN       = 0x33FF33
-CYAN        = 0x00FFFF
-BLUE        = 0x3399FF
-MAGENTA     = 0xFF33FF
-YELLOW      = 0xFFFF33
-ORANGE      = 0xFFA500
+BLACK = 0x08131E
+PANEL = 0x132638
+GRID = 0x284459
+MUTED = 0xA1BBCE
+WHITE = 0xF1F7FF
+RED = 0xFF796E
+GREEN = 0x56E6B5
+CYAN = 0x59CCFF
+ORANGE = 0xFF996E
+COLORS = (GREEN, ORANGE, CYAN, GREEN, 0xC6A1FF, CYAN)
+TITLES = ("ENV PRO", "TEMPERATURE", "HUMIDITY", "PRESSURE", "GAS RESISTANCE", "MOTION")
+UNITS = ("C", "%", "hPa", "kOhm")
 
 DEFAULT_BRIGHTNESS = 127
 AUTO_SLEEP_MS      = 30000   # 30 seconds inactivity turns screen off
 UPDATE_INTERVAL_MS = 2000    # 2 seconds sensor interval
 MAX_HISTORY_POINTS = 120     # 120 points @ 2s = 4 minutes of history
 
-VIEW_STICKS3     = 0
-VIEW_OVERVIEW    = 1
-VIEW_TEMP_CHART  = 2
-VIEW_HUM_CHART   = 3
-VIEW_PRESS_CHART = 4
-VIEW_GAS_CHART   = 5
-NUM_VIEWS        = 6
+VIEW_OVERVIEW = 0
+VIEW_STICKS3 = 5
+NUM_VIEWS = len(TITLES)
+
+
+def label(x, y, text, color=WHITE, size=1, background=BLACK):
+    Display.setTextSize(size)
+    Display.setTextColor(color, background)
+    Display.drawString(text, x, y)
+
 
 class SensorHistoryApp:
     def __init__(self):
-        self.current_view = VIEW_STICKS3
+        self.current_view = VIEW_OVERVIEW
         self.rotation = 1           # 1: Landscape, 3: Inverted Landscape (180 deg)
         self.display_on = True
         self.needs_full_redraw = True
@@ -98,7 +83,7 @@ class SensorHistoryApp:
         Display.setTextColor(CYAN, BLACK)
         Display.setTextSize(2)
         Display.drawString("StickS3 + ENV", 25, 30)
-        Display.setTextColor(LIGHTGREY, BLACK)
+        Display.setTextColor(MUTED, BLACK)
         Display.setTextSize(1)
         Display.drawString("Initializing 6-View Dashboard...", 15, 70)
 
@@ -116,13 +101,6 @@ class SensorHistoryApp:
                 scl=Pin(10, Pin.IN, Pin.PULL_UP),
                 freq=100000
             )
-            scan_addrs = self.i2c.scan()
-            if 0x77 in scan_addrs or 0x76 in scan_addrs:
-                self.env_sensor = unit.ENVPROUnit(self.i2c)
-                self.env_connected = True
-                print("ENV Pro (BME688) initialized on Grove port (0x77)")
-            else:
-                print(f"Grove I2C scanned devices: {[hex(a) for a in scan_addrs]}")
         except Exception as e:
             print(f"ENV Pro init error: {e}")
 
@@ -175,10 +153,17 @@ class SensorHistoryApp:
             pass
 
         # 3. ENV Pro (BME688)
-        if not self.env_connected:
-            return
-
         try:
+            if not self.env_connected:
+                if not self.i2c:
+                    return
+                addresses = self.i2c.scan()
+                if 0x77 not in addresses and 0x76 not in addresses:
+                    return
+                address = 0x77 if 0x77 in addresses else 0x76
+                self.env_sensor = unit.ENVPROUnit(self.i2c, address)
+                self.env_connected = True
+                self.needs_full_redraw = True
             self.temp_c = self.env_sensor.get_temperature()
             self.humidity = self.env_sensor.get_humidity()
             self.pressure = self.env_sensor.get_pressure()
@@ -200,252 +185,105 @@ class SensorHistoryApp:
         except Exception as e:
             print(f"ENV read error: {e}")
 
-    def draw_header(self, title_text, title_color):
-        Display.fillRect(0, 0, 240, 20, DARKGREY)
-        Display.setTextSize(1)
-        Display.setTextColor(title_color, DARKGREY)
-        Display.drawString(title_text, 6, 6)
+            self.env_connected = False
+            self.needs_full_redraw = True
 
-        # Battery / Charge Status
-        chg_str = "CHG" if self.is_charging else "BAT"
-        bat_color = GREEN if self.bat_level > 25 else RED
-        Display.setTextColor(bat_color, DARKGREY)
-        Display.drawString(f"{self.bat_level}% {chg_str}", 175, 6)
+    def draw_frame(self):
+        view = self.current_view
+        accent = COLORS[view]
+        if self.needs_full_redraw:
+            Display.fillScreen(BLACK)
+            for i in range(3):
+                Display.fillRect(6 + i*4, 11 - i*3, 2, 4 + i*3, accent)
+            label(24, 6, TITLES[view])
+            label(6, 124, "A NEXT", MUTED)
+            label(198, 124, "B FLIP", MUTED)
+            for i in range(NUM_VIEWS):
+                Display.fillRoundRect(73 + i*16, 126, 12, 4, 2, accent if i == view else GRID)
 
-    def draw_footer(self, view_index):
-        Display.fillRect(0, 122, 240, 13, 0x181818)
-        Display.setTextSize(1)
-        Display.setTextColor(LIGHTGREY, 0x181818)
-        Display.drawString(f"[{view_index+1}/{NUM_VIEWS}] BtnA:Next | BtnB:Flip", 16, 124)
+        status = ("+ " if self.is_charging else "") + str(self.bat_level) + "%"
+        Display.fillRect(160, 4, 76, 12, BLACK)
+        label(209 - len(status)*6, 6, status)
+        Display.drawRect(214, 5, 19, 10, MUTED)
+        Display.fillRect(233, 8, 2, 4, MUTED)
+        width = max(0, min(100, self.bat_level)) * 15 // 100
+        if width:
+            Display.fillRect(216, 7, width, 6, GREEN if self.bat_level >= 20 else RED)
 
-    # --- View 0: Stick S3 Internal Sensors ---
-    def draw_view_sticks3_static(self):
-        Display.fillScreen(BLACK)
-        self.draw_header("STICK S3 SENSORS", CYAN)
-        self.draw_footer(VIEW_STICKS3)
+    def draw_overview(self, histories):
+        for i, data in enumerate(histories):
+            x, y = 4 + (i % 2)*118, 21 + (i // 2)*50
+            color = COLORS[i+1]
+            if self.needs_full_redraw:
+                Display.fillRoundRect(x, y, 114, 46, 6, PANEL)
+                Display.fillRoundRect(x+6, y+8, 3, 30, 1, color)
+                label(x+15, y+7, "RESISTANCE" if i == 3 else TITLES[i+1], color, 1, PANEL)
+                label(x+108-len(UNITS[i])*6, y+29, UNITS[i], MUTED, 1, PANEL)
+            value = "%.1f" % data[-1] if data else "--"
+            Display.fillRect(x+15, y+21, 68 if i == 3 else 74, 18, PANEL)
+            size = 2 if len(value)*12 <= 93-len(UNITS[i])*6 else 1
+            label(x+15, y+22, value, WHITE, size, PANEL)
 
-        # Motion Panel Box (Left)
-        Display.drawRoundRect(4, 23, 142, 96, 4, MIDGREY)
-        Display.setTextColor(YELLOW, BLACK)
-        Display.setTextSize(1)
-        Display.drawString("BMI270 IMU", 12, 27)
-
-        # Static labels for Accel
-        Display.setTextColor(LIGHTGREY, BLACK)
-        Display.drawString("AX:", 12, 42)
-        Display.drawString("AY:", 12, 54)
-        Display.drawString("AZ:", 12, 66)
-
-        # Static labels for Gyro
-        Display.drawString("GX:", 78, 42)
-        Display.drawString("GY:", 78, 54)
-        Display.drawString("GZ:", 78, 66)
-
-        # Spirit Level Box (Right Top)
-        Display.drawRoundRect(150, 23, 86, 56, 4, MIDGREY)
-        Display.setTextColor(CYAN, BLACK)
-        Display.drawString("LEVEL", 172, 27)
-        Display.drawCircle(193, 53, 16, 0x303030)
-        Display.drawCircle(193, 53, 6, 0x404040)
-        Display.drawPixel(193, 53, WHITE)
-
-        # Power Panel Box (Right Bottom)
-        Display.drawRoundRect(150, 82, 86, 37, 4, MIDGREY)
-        Display.setTextColor(LIGHTGREY, BLACK)
-        Display.drawString("VBat:", 156, 88)
-        Display.drawString("State:", 156, 102)
-
-    def draw_view_sticks3_dynamic(self):
-        Display.setTextSize(1)
-
-        # 1. Update Accel readings
-        Display.setTextColor(WHITE, BLACK)
-        Display.drawString(f"{self.accel[0]:+5.2f}g", 34, 42)
-        Display.drawString(f"{self.accel[1]:+5.2f}g", 34, 54)
-        Display.drawString(f"{self.accel[2]:+5.2f}g", 34, 66)
-
-        # 2. Update Gyro readings
-        Display.drawString(f"{self.gyro[0]:+5.0f}d", 100, 42)
-        Display.drawString(f"{self.gyro[1]:+5.0f}d", 100, 54)
-        Display.drawString(f"{self.gyro[2]:+5.0f}d", 100, 66)
-
-        # 3. Dynamic Tilt / Spirit Level Indicator
-        cx, cy = 193, 53
-        Display.fillCircle(cx, cy, 14, BLACK)
-        Display.drawCircle(cx, cy, 14, 0x303030)
-        Display.drawCircle(cx, cy, 6, 0x404040)
-        Display.drawPixel(cx, cy, WHITE)
-
-        bx = int(cx + max(-12, min(12, self.accel[1] * 12)))
-        by = int(cy - max(-12, min(12, self.accel[0] * 12)))
-        bubble_color = GREEN if (abs(bx - cx) <= 2 and abs(by - cy) <= 2) else YELLOW
-        Display.fillCircle(bx, by, 3, bubble_color)
-
-        # 4. Power Panel
-        Display.setTextColor(WHITE, BLACK)
-        Display.drawString(f"{self.vbat}mV", 192, 88)
-        chg_text = "CHARGING" if self.is_charging else "BATTERY "
-        chg_col = GREEN if self.is_charging else ORANGE
-        Display.setTextColor(chg_col, BLACK)
-        Display.drawString(chg_text, 192, 102)
-
-    # --- View 1: ENV Pro Overview Dashboard ---
-    def draw_overview_static(self):
-        Display.fillScreen(BLACK)
-        self.draw_header("ENV PRO OVERVIEW", GREEN)
-        self.draw_footer(VIEW_OVERVIEW)
-
-        if not self.env_connected:
-            Display.setTextColor(RED, BLACK)
-            Display.setTextSize(1)
-            Display.drawString("ENV PRO (BME688) NOT DETECTED", 20, 50)
-            Display.drawString("Port A: SDA=GPIO 9, SCL=GPIO 10", 20, 70)
+    def draw_chart(self, data):
+        if not data:
+            label(48, 62, "Waiting for first sample", MUTED)
             return
+        color = COLORS[self.current_view]
+        low, high = min(data), max(data)
+        value = "%.1f" % data[-1]
+        size = 3 if len(value) <= 6 else 2
+        Display.fillRect(0, 21, 240, 33, BLACK)
+        label(6, 26, value, WHITE, size)
+        label(11 + len(value)*6*size, 39, UNITS[self.current_view-1], color)
+        label(166, 26, "HI %8.1f" % high, MUTED)
+        label(166, 40, "LO %8.1f" % low, MUTED)
+        Display.fillRoundRect(4, 55, 232, 63, 6, PANEL)
+        for y in (64, 86, 108):
+            Display.drawLine(10, y, 229, y, GRID)
+        scale = 44 / max(1, high-low)
+        mid = (low+high)/2
+        for i, sample in enumerate(data):
+            x = 229 if len(data) == 1 else 10 + 219*i//(len(data)-1)
+            y = 86 - round((sample-mid)*scale)
+            if i:
+                Display.drawLine(px, py, x, y, color)
+                Display.drawLine(px, py+1, x, y+1, color)
+            px, py = x, y
+        Display.fillCircle(px, py, 3, WHITE)
 
-        # 4 Sensor Tiles (2x2 Grid)
-        Display.drawRoundRect(4, 23, 114, 46, 4, MIDGREY)
-        Display.setTextColor(ORANGE, BLACK)
-        Display.setTextSize(1)
-        Display.drawString("TEMPERATURE", 10, 27)
-
-        Display.drawRoundRect(122, 23, 114, 46, 4, MIDGREY)
-        Display.setTextColor(CYAN, BLACK)
-        Display.drawString("REL. HUMIDITY", 128, 27)
-
-        Display.drawRoundRect(4, 72, 114, 46, 4, MIDGREY)
-        Display.setTextColor(GREEN, BLACK)
-        Display.drawString("BARO PRESSURE", 10, 76)
-
-        Display.drawRoundRect(122, 72, 114, 46, 4, MIDGREY)
-        Display.setTextColor(MAGENTA, BLACK)
-        Display.drawString("GAS RESIST", 128, 76)
-
-    def draw_overview_dynamic(self):
-        if not self.env_connected:
-            return
-
-        # Tile 1: Temp
-        Display.setTextSize(2)
-        temp_color = CYAN if self.temp_c < 20.0 else (GREEN if self.temp_c < 28.0 else ORANGE)
-        Display.setTextColor(temp_color, BLACK)
-        Display.drawString(f"{self.temp_c:5.1f} C", 14, 44)
-
-        # Tile 2: Humidity
-        Display.setTextColor(WHITE, BLACK)
-        Display.drawString(f"{self.humidity:5.1f} %", 132, 44)
-
-        # Tile 3: Pressure
-        Display.setTextSize(1)
-        Display.setTextColor(GREEN, BLACK)
-        Display.drawString(f"{self.pressure:7.1f} hPa", 10, 96)
-
-        # Tile 4: Gas Resistance
-        Display.setTextColor(MAGENTA, BLACK)
-        Display.drawString(f"{self.gas_res:6.2f} kOhm", 128, 96)
-
-    # --- Views 2-5: Generic Time-Series Chart Component ---
-    def draw_chart(self, title, unit_str, color, data_buf, view_index, min_span=1.0):
-        Display.fillScreen(BLACK)
-        self.draw_header(f"{title} ({unit_str})", color)
-        self.draw_footer(view_index)
-
-        # Chart Box Dimensions
-        gx = 40       # Left edge of graph
-        gy = 24       # Top edge of graph
-        gw = 196      # Width of graph
-        gh = 92       # Height of graph
-
-        Display.drawRect(gx, gy, gw, gh, MIDGREY)
-
-        if not data_buf:
-            Display.setTextColor(LIGHTGREY, BLACK)
-            Display.setTextSize(1)
-            Display.drawString("Collecting data...", gx + 40, gy + 38)
-            return
-
-        cur_val = data_buf[-1]
-        v_min = min(data_buf)
-        v_max = max(data_buf)
-
-        # Ensure minimum span
-        if (v_max - v_min) < min_span:
-            v_mid = (v_max + v_min) / 2.0
-            v_min = v_mid - (min_span / 2.0)
-            v_max = v_mid + (min_span / 2.0)
-
-        # Stats readout: Now, Min, Max
-        Display.setTextSize(1)
-        Display.setTextColor(WHITE, BLACK)
-        stats_str = f"Now:{cur_val:5.1f}  Min:{min(data_buf):5.1f}  Max:{max(data_buf):5.1f}"
-        Display.drawString(stats_str, gx + 4, gy + 4)
-
-        # Y-Axis labels (Left)
-        Display.setTextColor(LIGHTGREY, BLACK)
-        Display.drawString(f"{v_max:5.1f}", 2, gy + 4)
-        Display.drawString(f"{((v_max+v_min)/2):5.1f}", 2, gy + (gh // 2) - 3)
-        Display.drawString(f"{v_min:5.1f}", 2, gy + gh - 9)
-
-        # Midline grid
-        mid_y = gy + (gh // 2)
-        Display.drawLine(gx + 1, mid_y, gx + gw - 2, mid_y, 0x1A1A1A)
-
-        n_points = len(data_buf)
-        if n_points < 2:
-            return
-
-        x_step = float(gw - 4) / float(MAX_HISTORY_POINTS - 1)
-        start_offset = MAX_HISTORY_POINTS - n_points
-
-        prev_px = None
-        prev_py = None
-
-        for idx, val in enumerate(data_buf):
-            px = int(gx + 2 + (start_offset + idx) * x_step)
-            norm = (val - v_min) / (v_max - v_min)
-            norm = max(0.0, min(1.0, norm))
-            py = int((gy + gh - 4) - norm * (gh - 22))
-
-            if prev_px is not None:
-                Display.drawLine(prev_px, prev_py, px, py, color)
-                Display.drawLine(prev_px, prev_py + 1, px, py + 1, color)
-
-            prev_px = px
-            prev_py = py
-
-        if prev_px is not None:
-            Display.fillCircle(prev_px, prev_py, 2, WHITE)
+    def draw_motion(self):
+        Display.fillRoundRect(4, 21, 143, 96, 6, PANEL)
+        label(12, 29, "   ACCEL g   GYRO d/s", MUTED, 1, PANEL)
+        for i in range(3):
+            row = "%s   %+6.2f    %+6.0f" % ("XYZ"[i], self.accel[i], self.gyro[i])
+            label(12, 46 + 15*i, row, WHITE, 1, PANEL)
+        state = "CHARGING" if self.is_charging else "BATTERY"
+        label(12, 100, "%.2f V  %s" % (self.vbat/1000, state), GREEN, 1, PANEL)
+        Display.fillCircle(193, 72, 34, BLACK)
+        Display.drawCircle(193, 72, 34, GRID)
+        Display.drawCircle(193, 72, 12, GRID)
+        Display.drawLine(155, 72, 231, 72, GRID)
+        Display.drawLine(193, 34, 193, 110, GRID)
+        ax, ay = self.accel[0], self.accel[1]
+        tilt = (ax*ax + ay*ay)**0.5
+        scale = (28 if self.rotation == 1 else -28) / max(1, tilt)
+        Display.fillCircle(193+int(ay*scale), 72-int(ax*scale), 5, GREEN if tilt < .1 else ORANGE)
 
     def update_display(self):
         if not self.display_on:
             return
-
+        self.draw_frame()
+        histories = (self.history_temp, self.history_hum, self.history_press, self.history_gas)
         if self.current_view == VIEW_STICKS3:
-            if self.needs_full_redraw:
-                self.draw_view_sticks3_static()
-                self.needs_full_redraw = False
-            self.draw_view_sticks3_dynamic()
-
+            self.draw_motion()
+        elif not self.env_connected:
+            label(30, 43, "SENSOR OFFLINE", ORANGE, 2)
+            label(30, 73, "Check Grove A cable. Retrying...", MUTED)
         elif self.current_view == VIEW_OVERVIEW:
-            if self.needs_full_redraw:
-                self.draw_overview_static()
-                self.needs_full_redraw = False
-            self.draw_overview_dynamic()
-
-        elif self.current_view == VIEW_TEMP_CHART:
-            self.draw_chart("TEMPERATURE", "°C", ORANGE, self.history_temp, VIEW_TEMP_CHART, min_span=1.0)
-            self.needs_full_redraw = False
-
-        elif self.current_view == VIEW_HUM_CHART:
-            self.draw_chart("HUMIDITY", "%", CYAN, self.history_hum, VIEW_HUM_CHART, min_span=2.0)
-            self.needs_full_redraw = False
-
-        elif self.current_view == VIEW_PRESS_CHART:
-            self.draw_chart("PRESSURE", "hPa", GREEN, self.history_press, VIEW_PRESS_CHART, min_span=1.0)
-            self.needs_full_redraw = False
-
-        elif self.current_view == VIEW_GAS_CHART:
-            self.draw_chart("GAS RESIST", "kΩ", MAGENTA, self.history_gas, VIEW_GAS_CHART, min_span=1.0)
-            self.needs_full_redraw = False
+            self.draw_overview(histories)
+        else:
+            self.draw_chart(histories[self.current_view-1])
+        self.needs_full_redraw = False
 
     def run(self):
         self.init_hardware()
@@ -465,7 +303,7 @@ class SensorHistoryApp:
                     print("Exiting app back to UIFlow 2 menu...")
                     Display.fillScreen(BLACK)
                     Display.setTextColor(WHITE, BLACK)
-                    Display.drawString("Returning to menu...", 20, 50)
+                    label(20, 50, "Returning to menu...")
                     time.sleep(0.5)
                     self.running = False
                     break
@@ -498,9 +336,9 @@ class SensorHistoryApp:
                     self.poll_sensors()
                     self.last_sensor_sample_ms = now_ms
 
-                    # If screen is active, update current view
-                    if self.display_on:
-                        self.update_display()
+                    self.update_display()
+                elif self.needs_full_redraw and self.display_on:
+                    self.update_display()
 
                 time.sleep_ms(20)
 

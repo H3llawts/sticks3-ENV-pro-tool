@@ -90,7 +90,7 @@ public:
     temperature = bme.temperature;
     humidity = bme.humidity;
     pressure = bme.pressure / 100.0f; // Pa to hPa
-    if (includeGas && bme.gas_resistance > 0) {
+    if (includeGas) {
       gasResistance = bme.gas_resistance / 1000.0f; // Ohms to kOhms
     }
     return true;

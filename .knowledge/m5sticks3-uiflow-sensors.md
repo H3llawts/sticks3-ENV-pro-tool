@@ -15,7 +15,7 @@ The **M5Stack StickS3** is an ESP32-S3-PICO-1-based development board featuring 
 
 ### 1. Grove Port Power Management
 - External Grove 5V rail is unpowered by default to conserve battery.
-- It is powered by an AW35122 boost converter controlled by GPIO 4.
+- The M5PM1 controls the boost converter over I2C.
 - In UIFlow2 / M5Unified, it MUST be enabled via:
   ```python
   M5.Power.setExtOutput(True)

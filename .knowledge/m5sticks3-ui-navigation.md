@@ -9,13 +9,13 @@ timestamp: 2026-09-17
 # M5StickS3 Two-Way Button Navigation
 
 ## Overview
-With 9 distinct views (sensors, environmental summaries, historical charts, power diagnostics, and Matter status), linear cycling requires too many button presses. To allow bidirectional navigation on single-button interfaces (Button A), a non-blocking double-tap timer is implemented.
+With 8 distinct views (sensors, environmental summaries, historical charts, power diagnostics), linear cycling requires too many button presses. To allow bidirectional navigation on single-button interfaces (Button A), a non-blocking double-tap timer is implemented.
 
 ## Key Invariants & Details
 1. **Double-Click Detection Timing**:
    - `DOUBLE_CLICK_TIME` window set to **280 ms**.
    - First click sets `pendingBtnASingleClick = true` and records `lastBtnAPressTime`.
-   - If a second click occurs within 280 ms, double-click triggers immediately (`stepViewBack()`), clearing the pending flag. This produces **0 ms post-click latency** on double-tap navigation.
+   - If a second click occurs within 280 ms, double-click triggers immediately (`step(-1)`), clearing the pending flag. This produces **0 ms post-click latency** on double-tap navigation.
    - If 280 ms elapses without a second click, the single click triggers (`stepView()`).
 
 2. **Wakeup Exemption**:
@@ -27,4 +27,3 @@ With 9 distinct views (sensors, environmental summaries, historical charts, powe
 
 ## Related Concepts
 - [M5StickS3 Thermal & Battery Optimization Invariants](./m5sticks3-power-optimization.md)
-- [ESP32-S3 Native Matter-over-Wi-Fi Architecture & Endpoints](./matter-esp32-architecture.md)
